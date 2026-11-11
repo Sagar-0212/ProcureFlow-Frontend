@@ -1,0 +1,245 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Invoice, PaymentMethod } from '../../types';
+import { useProcurement } from '../../context/ProcurementContext';
+import { X, CreditCard, ShieldCheck, AlertTriangle } from 'lucide-react';
+
+interface Props {
+  invoice: Invoice | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+const PAYABLE = ['APPROVED', 'PARTIALLY_PAID'];
+const AMOUNT_PATTERN = /^\d+(\.\d{1,2})?$/;
+
+/** Decimal string -> integer cents without floating-point arithmetic (UX pre-check only; the backend decides). */
+const toCents = (value: string): number => {
+  const [whole, fraction = ''] = value.split('.');
+  return Number(whole) * 100 + Number((fraction + '00').slice(0, 2));
+};
+const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const PaymentModal: React.FC<Props> = ({ invoice, isOpen, onClose }) => {
+  const { processPayment, currentUser, payments, invoices } = useProcurement();
+
+  // Always show the latest backend figures for this invoice (refreshed after each payment).
+  const current = invoice ? invoices.find((i) => i.id === invoice.id) || invoice : null;
+
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [referenceNumber, setReferenceNumber] = useState(`TXN-${Date.now().toString().slice(-6)}`);
+  const [amount, setAmount] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && current) {
+      setAmount(current.outstandingAmount > 0 ? current.outstandingAmount.toFixed(2) : '');
+      setReferenceNumber(`TXN-${Date.now().toString().slice(-6)}`);
+      setError(null);
+    }
+    // Re-initialise when the modal opens for an invoice or its balance changes.
+  }, [isOpen, current?.id, current?.outstandingAmount]);
+
+  const history = useMemo(
+    () => (current ? payments.filter((p) => p.invoiceId === current.id) : [])
+      .slice()
+      .sort((a, b) => String(a.paymentDate).localeCompare(String(b.paymentDate))),
+    [payments, current?.id]
+  );
+
+  if (!isOpen || !current) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (currentUser.role !== 'FINANCE_OFFICER' && currentUser.role !== 'ADMIN') {
+      setError('Payment disbursement requires FINANCE_OFFICER or ADMIN role.');
+      return;
+    }
+    if (!PAYABLE.includes(current.status)) {
+      setError('Only APPROVED or PARTIALLY_PAID invoices can receive payments.');
+      return;
+    }
+    const value = amount.trim();
+    if (!AMOUNT_PATTERN.test(value) || toCents(value) <= 0) {
+      setError('Enter a positive amount with at most 2 decimal places.');
+      return;
+    }
+    if (toCents(value) > Math.round(current.outstandingAmount * 100)) {
+      setError(`Amount exceeds the outstanding balance of ${money(current.outstandingAmount)}.`);
+      return;
+    }
+    if (!referenceNumber.trim()) {
+      setError('Enter the bank transaction / settlement reference.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await processPayment({
+        invoiceId: current.id,
+        paymentMethod,
+        transactionReference: referenceNumber,
+        amount: value,
+      });
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'Payment execution blocked by business rules.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+      <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden">
+        {/* Header */}
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+          <div className="flex items-center gap-2">
+            <span className="p-1.5 bg-emerald-600 text-white rounded-lg">
+              <CreditCard className="w-4 h-4" />
+            </span>
+            <h3 className="text-base font-bold text-slate-900">
+              Disburse Supplier Payment
+            </h3>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {error && (
+          <div className="mx-6 mt-4 p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Invoice Number:</span>
+              <strong className="font-mono text-slate-900">{current.invoiceNumber}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Beneficiary Supplier:</span>
+              <strong className="text-slate-900">{current.supplierName}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Linked Purchase Order:</span>
+              <strong className="font-mono text-slate-900">{current.poNumber}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Invoice Status:</span>
+              <strong className="font-mono text-slate-900">{current.status.replace('_', ' ')}</strong>
+            </div>
+            <div className="flex justify-between pt-1 border-t border-slate-200">
+              <span className="text-slate-500">Invoice Total:</span>
+              <strong className="font-mono text-slate-900">{money(current.totalAmount)}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Paid to Date:</span>
+              <strong className="font-mono text-emerald-700">{money(current.paidAmount)}</strong>
+            </div>
+            <div className="flex justify-between pt-1 border-t border-slate-200 text-sm">
+              <span className="font-semibold text-slate-700">Outstanding Balance:</span>
+              <strong className="font-mono font-bold text-slate-900">{money(current.outstandingAmount)}</strong>
+            </div>
+          </div>
+
+          {history.length > 0 && (
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold text-slate-700 uppercase">Payment History</div>
+              <table className="w-full text-[11px]">
+                <tbody className="divide-y divide-slate-100 font-mono">
+                  {history.map((p) => (
+                    <tr key={p.id}>
+                      <td className="px-3 py-1.5 text-slate-600">{p.paymentDate}</td>
+                      <td className="px-3 py-1.5 text-slate-600 truncate max-w-[120px]">{(p as any).transactionReference || p.referenceNumber || '—'}</td>
+                      <td className="px-3 py-1.5 text-slate-500">{p.status}</td>
+                      <td className="px-3 py-1.5 text-right text-slate-900">{money(Number(p.amount))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Payment Amount ($)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              required
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="0.00"
+              className="w-full text-xs font-mono bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+            <p className="text-[11px] text-slate-500 mt-1">
+              Partial payments are allowed up to the outstanding balance.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Treasury Disbursement Method
+            </label>
+            <select
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+              className="w-full text-xs bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            >
+              <option value="BANK_TRANSFER">Bank Wire Transfer (ACH / NEFT)</option>
+              <option value="UPI">UPI Digital Transfer</option>
+              <option value="CHEQUE">Treasury Bank Cheque</option>
+              <option value="CASH">Cash Disbursement</option>
+              <option value="OTHER">Other Authorized Method</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Bank Transaction / Settlement Reference Number
+            </label>
+            <input
+              type="text"
+              required
+              value={referenceNumber}
+              onChange={(e) => setReferenceNumber(e.target.value)}
+              className="w-full text-xs font-mono bg-white border border-slate-300 rounded-lg px-3 py-2 text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            />
+          </div>
+
+          <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-800 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>3-Way Match Verification passed. Authorized by Finance &amp; Controller.</span>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg border border-slate-300 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading || current.outstandingAmount <= 0}
+              className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors disabled:opacity-50"
+            >
+              {loading ? 'Disbursing...' : 'Authorize & Disburse'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

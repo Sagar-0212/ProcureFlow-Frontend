@@ -1,0 +1,24 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Compiled production server (built by `npm run build`)
+dist-server/
+
+# Local backups of edited files
+_backup/
+
+# Local ad-hoc test scripts (contain credentials/tokens) - never commit or deploy
+test_*.ps1
+
+# Local tool caches / editor files
+.vite/
+*.local
+.idea/
+.vscode/
+Thumbs.db
