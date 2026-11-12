@@ -121,6 +121,26 @@ try {
     assert.ok(!('referenceNumber' in b), 'must use transactionReference');
   });
 
+  await test('PO PDF download sends the logged-in user token (same key as the API client)', async () => {
+    const client: any = await server.ssrLoadModule('/src/services/apiClient.ts');
+    client.setAuthToken('contract-test-token');
+    const recorded: any[] = [];
+    const realFetch = (globalThis as any).fetch;
+    (globalThis as any).fetch = async (url: string, init: any = {}) => {
+      recorded.push({ url: String(url), headers: init.headers || {} });
+      return new Response('PO TEXT', { status: 200, headers: { 'content-type': 'text/plain' } });
+    };
+    try {
+      const text = await svc.purchaseOrderService.getPdfText(5);
+      assert.equal(text, 'PO TEXT');
+      assert.match(recorded[0].url, /\/api\/purchase-orders\/5\/pdf$/);
+      assert.equal(recorded[0].headers.Authorization, 'Bearer contract-test-token');
+    } finally {
+      (globalThis as any).fetch = realFetch;
+      client.setAuthToken(null);
+    }
+  });
+
   await test('inventory stock is loaded from GET /api/inventory', async () => {
     nextResponse = [];
     await svc.inventoryService.getAll();

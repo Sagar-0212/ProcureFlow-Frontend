@@ -1,4 +1,4 @@
-import { api } from './apiClient';
+import { api, getAuthToken } from './apiClient';
 import {
   AuthUser,
   UserResponse,
@@ -376,9 +376,10 @@ export const purchaseOrderService = {
     return api.post<PurchaseOrderDto>(`/api/purchase-orders/${id}/send`);
   },
   getPdfText: async (id: string | number): Promise<string> => {
+    // Token comes from the API client (same storage key as every other request).
     const res = await fetch(`/api/purchase-orders/${id}/pdf`, {
       headers: {
-        Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+        Authorization: `Bearer ${getAuthToken() || ''}`,
       },
     });
     if (!res.ok) {
