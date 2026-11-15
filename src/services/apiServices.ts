@@ -36,6 +36,13 @@ export const authService = {
   getCurrentUser: async (): Promise<UserResponse> => {
     return api.get<UserResponse>('/api/auth/me');
   },
+  /** Always resolves with the same generic message whether or not the account exists. */
+  forgotPassword: async (email: string): Promise<{ message: string }> => {
+    return api.post<{ message: string }>('/api/auth/forgot-password', { email: email.trim() });
+  },
+  resetPassword: async (token: string, newPassword: string): Promise<{ message: string }> => {
+    return api.post<{ message: string }>('/api/auth/reset-password', { token, newPassword });
+  },
 };
 
 // 9. /api/departments

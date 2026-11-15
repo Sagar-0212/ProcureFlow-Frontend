@@ -1,18 +1,49 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { BackendRole } from '../../types/backend';
-import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, Sparkles } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
+import { ForgotPasswordForm } from './ForgotPasswordForm';
+import { ResetPasswordForm } from './ResetPasswordForm';
 
 interface LoginPageProps {
   onSuccess?: () => void;
+  /** Reset token read from the URL fragment (#reset=...); opens the "choose a new password" form. */
+  resetToken?: string | null;
+  /** Called when the reset flow ends (success or "back to sign in") so the token can be discarded. */
+  onResetFlowFinished?: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
-  const { login } = useAuth();
+type Mode = 'login' | 'forgot' | 'reset';
+
+export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, resetToken = null, onResetFlowFinished }) => {
+  const { login, logout, isAuthenticated } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>(resetToken ? 'reset' : 'login');
+  const [prevResetToken, setPrevResetToken] = useState<string | null>(resetToken);
+
+  // A new reset link opened while this page is shown switches to the reset form.
+  if (resetToken !== prevResetToken) {
+    setPrevResetToken(resetToken);
+    if (resetToken) setMode('reset');
+  }
+
+  const backToLogin = () => {
+    setMode('login');
+    setError(null);
+    onResetFlowFinished?.();
+  };
+
+  const handleResetSuccess = (message: string) => {
+    // Any existing session belongs to the old password: sign out so the user signs in again.
+    if (isAuthenticated) logout();
+    setPassword('');
+    setNotice(message);
+    backToLogin();
+  };
 
   const sampleUsers: { role: BackendRole; label: string; email: string; pass: string }[] = [
     { role: 'ADMIN', label: 'Admin (System)', email: 'admin@procureflow.com', pass: 'Admin@123' },
@@ -25,6 +56,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setLoading(true);
 
     try {
@@ -61,12 +93,33 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
         {/* Card */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+          {mode === 'forgot' && <ForgotPasswordForm initialEmail={email} onBack={backToLogin} />}
+          {mode === 'reset' && resetToken && (
+            <ResetPasswordForm
+              token={resetToken}
+              onSuccess={handleResetSuccess}
+              onCancel={backToLogin}
+              onRequestNewLink={() => {
+                onResetFlowFinished?.();
+                setMode('forgot');
+              }}
+            />
+          )}
+          {(mode === 'login' || (mode === 'reset' && !resetToken)) && (
+          <>
           <h2 className="text-base font-bold text-slate-900 mb-1">
             Sign in to your account
           </h2>
           <p className="text-xs text-slate-500 mb-6">
             Enter your email and password to authenticate with the Spring Boot server
           </p>
+
+          {notice && (
+            <div role="status" className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2 text-emerald-800 text-xs">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-rose-800 text-xs">
@@ -95,9 +148,22 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setNotice(null);
+                    setMode('forgot');
+                  }}
+                  className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
                 <input
@@ -146,6 +212,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               ))}
             </div>
           </div>
+          </>
+          )}
         </div>
 
         {/* Security Badge */}

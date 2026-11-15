@@ -162,6 +162,116 @@ try {
     assert.match(last().url, /\/api\/inventory\/transactions\?productId=9$/);
     nextResponse = {};
   });
+
+  // ------------------------------------------------------------------ Forgot / Reset password
+  const RESET_TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd'; // 43 chars, base64url like the backend's
+
+  await test('forgot password posts only the trimmed email to /api/auth/forgot-password', async () => {
+    nextResponse = { message: 'If an account exists for that email address, a password reset link has been sent.' };
+    const res = await svc.authService.forgotPassword('  priya@example.com ');
+    assert.equal(last().method, 'POST');
+    assert.match(last().url, /\/api\/auth\/forgot-password$/);
+    assert.deepEqual(last().body, { email: 'priya@example.com' });
+    assert.match(res.message, /^If an account exists/);
+    nextResponse = {};
+  });
+
+  await test('reset password posts { token, newPassword } to /api/auth/reset-password', async () => {
+    await svc.authService.resetPassword(RESET_TOKEN, 'Fresh#Start-9073');
+    assert.equal(last().method, 'POST');
+    assert.match(last().url, /\/api\/auth\/reset-password$/);
+    assert.deepEqual(last().body, { token: RESET_TOKEN, newPassword: 'Fresh#Start-9073' });
+  });
+
+  const pr: any = await server.ssrLoadModule('/src/utils/passwordReset.ts');
+
+  await test('reset token is read only from a well-formed #reset= fragment', async () => {
+    assert.equal(pr.extractResetToken(`#reset=${RESET_TOKEN}`), RESET_TOKEN);
+    assert.equal(pr.extractResetToken(`#reset=${RESET_TOKEN}&x=1`), RESET_TOKEN);
+    for (const bad of ['', '#', '#reset=', '#reset=short', '#reset=has spaces in it here!!', '#reset=<script>alert(1)</script>', `#other=${RESET_TOKEN}`, `?reset=${RESET_TOKEN}`]) {
+      assert.equal(pr.extractResetToken(bad), null, `should reject ${bad}`);
+    }
+  });
+
+  await test('reset token is removed from the address bar after reading (no reload, no history entry)', async () => {
+    const replaced: any[] = [];
+    const fakeWindow = (hash: string) => ({
+      location: { hash, pathname: '/', search: '?tab=x' },
+      history: { state: { keep: 1 }, replaceState: (...args: any[]) => replaced.push(args) },
+    });
+    assert.equal(pr.consumeResetTokenFromUrl(fakeWindow(`#reset=${RESET_TOKEN}`)), RESET_TOKEN);
+    assert.deepEqual(replaced[0], [{ keep: 1 }, '', '/?tab=x']);
+    assert.ok(!String(replaced[0][2]).includes(RESET_TOKEN));
+    // A malformed reset fragment is also cleared, but yields no token.
+    assert.equal(pr.consumeResetTokenFromUrl(fakeWindow('#reset=<bad>')), null);
+    assert.equal(replaced.length, 2);
+    // Unrelated fragments are left alone; missing location/history is tolerated.
+    assert.equal(pr.consumeResetTokenFromUrl(fakeWindow('#section-2')), null);
+    assert.equal(replaced.length, 2);
+    assert.equal(pr.consumeResetTokenFromUrl({} as any), null);
+  });
+
+  await test('client password check mirrors the backend PasswordPolicy', async () => {
+    assert.equal(pr.passwordPolicyViolation('Kx7#mPq2vLw9'), null);
+    assert.equal(pr.passwordPolicyViolation('correct horse battery 42'), null);
+    assert.match(pr.passwordPolicyViolation(''), /required/);
+    assert.match(pr.passwordPolicyViolation(' Kx7#mPq2vLw9'), /start or end with a space/);
+    assert.match(pr.passwordPolicyViolation('Kx7#mPq2'), /at least 12 characters/);
+    assert.match(pr.passwordPolicyViolation('Aa1' + '€'.repeat(24)), /at most 72 bytes/);
+    assert.equal(pr.passwordPolicyViolation('Aa1' + '€'.repeat(23)), null);
+    assert.match(pr.passwordPolicyViolation('abcdefghijklmn'), /three of/);
+    assert.match(pr.passwordPolicyViolation('MyPassword123!'), /placeholder/);
+  });
+
+  // Server-side render of the real components (same React instance Vite resolves for them).
+  const React: any = (await import('react')).default;
+  const { renderToString }: any = await import('react-dom/server');
+  const forgotMod: any = await server.ssrLoadModule('/src/components/auth/ForgotPasswordForm.tsx');
+  const resetMod: any = await server.ssrLoadModule('/src/components/auth/ResetPasswordForm.tsx');
+  const loginMod: any = await server.ssrLoadModule('/src/components/auth/LoginPage.tsx');
+  const authMod: any = await server.ssrLoadModule('/src/context/AuthContext.tsx');
+  const noop = () => {};
+
+  await test('UI: login page offers "Forgot password?" and keeps the sign-in form', async () => {
+    const html = renderToString(React.createElement(authMod.AuthProvider, null, React.createElement(loginMod.LoginPage)));
+    assert.match(html, /Forgot password\?/);
+    assert.match(html, /Sign in to your account/);
+    assert.match(html, /type="password"/);
+  });
+
+  await test('UI: a reset token opens the "choose a new password" form and is never rendered', async () => {
+    const html = renderToString(React.createElement(authMod.AuthProvider, null,
+      React.createElement(loginMod.LoginPage, { resetToken: RESET_TOKEN, onResetFlowFinished: noop })));
+    assert.match(html, /Choose a new password/);
+    assert.ok(!html.includes(RESET_TOKEN), 'token must not appear in the DOM');
+    assert.ok(!/Sign in to your account/.test(html));
+  });
+
+  await test('UI: forgot-password form has an email field, submit and back link', async () => {
+    const html = renderToString(React.createElement(forgotMod.ForgotPasswordForm, { initialEmail: 'priya@example.com', onBack: noop }));
+    assert.match(html, /type="email"/);
+    assert.match(html, /value="priya@example.com"/);
+    assert.match(html, /Send reset link/);
+    assert.match(html, /Back to sign in/);
+  });
+
+  await test('UI: reset form asks for the new password twice with new-password autocomplete', async () => {
+    const html = renderToString(React.createElement(resetMod.ResetPasswordForm,
+      { token: RESET_TOKEN, onSuccess: noop, onCancel: noop, onRequestNewLink: noop }));
+    assert.equal((html.match(/autoComplete="new-password"|autocomplete="new-password"/g) || []).length, 2);
+    assert.match(html, /Confirm new password/);
+    assert.match(html, /disabled=""/); // submit disabled until a valid, matching password is entered
+    assert.ok(!html.includes(RESET_TOKEN));
+  });
+
+  await test('reset token never touches localStorage or sessionStorage code paths', async () => {
+    const fsMod = await import('node:fs');
+    for (const file of ['src/utils/passwordReset.ts', 'src/components/auth/ResetPasswordForm.tsx', 'src/components/auth/LoginPage.tsx', 'src/App.tsx']) {
+      const src = fsMod.readFileSync(file, 'utf8');
+      assert.ok(!/(localStorage|sessionStorage)\.setItem\([^)]*[Rr]eset/.test(src), `${file} must not store the reset token`);
+      assert.ok(!/console\.(log|info|debug|warn|error)\([^)]*(token|password)/i.test(src), `${file} must not log token/password`);
+    }
+  });
 } finally {
   await server.close();
 }
@@ -230,6 +340,14 @@ if (!fs.existsSync(javaRoot)) {
     ['id', 'userId', 'userName', 'userRole', 'userRoleSource', 'action', 'entityType', 'entityId', 'entityReference', 'description', 'timestamp']));
   await test('drift: frontend InvoiceStatus union equals the Java enum (incl. PARTIALLY_PAID)', async () => {
     assert.deepEqual([...tsUnion('InvoiceStatus')].sort(), javaEnum('enums/InvoiceStatus.java').sort());
+  });
+  await test('drift: password reset request DTOs accept what the frontend sends; endpoints are public', async () => {
+    await requireFields('dto/auth/ForgotPasswordRequest.java', ['email'])();
+    await requireFields('dto/auth/ResetPasswordRequest.java', ['token', 'newPassword'])();
+    const sec = fs.readFileSync(path.join(javaRoot, 'security/SecurityConfig.java'), 'utf8');
+    assert.match(sec, /"\/api\/auth\/forgot-password", "\/api\/auth\/reset-password"\)\.permitAll\(\)/);
+    const svcSrc = fs.readFileSync(path.join(javaRoot, 'service/PasswordResetService.java'), 'utf8');
+    assert.match(svcSrc, /"\/#reset=" \+ rawToken/, 'backend link format must match the frontend #reset= parser');
   });
   await test('drift: frontend PaymentStatus union equals the Java enum', async () => {
     assert.deepEqual([...tsUnion('PaymentStatus')].sort(), javaEnum('enums/PaymentStatus.java').sort());

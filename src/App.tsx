@@ -18,11 +18,27 @@ import { MasterDataView } from './components/admin/MasterDataView';
 import { AuditLogsView } from './components/admin/AuditLogsView';
 import { ReportsView } from './components/reports/ReportsView';
 import { LoginPage } from './components/auth/LoginPage';
+import { consumeResetTokenFromUrl } from './utils/passwordReset';
+
+// Read a password reset link (#reset=<token>) once at page load and remove it from the address bar right away.
+// Done outside React rendering so StrictMode's double render cannot lose it.
+const INITIAL_RESET_TOKEN = consumeResetTokenFromUrl();
 
 const MainLayout: React.FC = () => {
   const { activeTab, setActiveTab, createPurchaseRequest, products, currentUser } = useProcurement();
   const { isAuthenticated, isLoading: isAuthLoading } = useAuth();
   const [isNewPRModalOpen, setIsNewPRModalOpen] = useState(false);
+  const [resetToken, setResetToken] = useState<string | null>(INITIAL_RESET_TOKEN);
+
+  // A reset link opened in this tab while the app is already loaded only changes the fragment.
+  useEffect(() => {
+    const onHashChange = () => {
+      const token = consumeResetTokenFromUrl();
+      if (token) setResetToken(token);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   useEffect(() => {
     if (currentUser?.role && !isTabAccessible(activeTab, currentUser.role)) {
@@ -60,8 +76,8 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  if (!isAuthenticated) {
-    return <LoginPage />;
+  if (!isAuthenticated || resetToken) {
+    return <LoginPage resetToken={resetToken} onResetFlowFinished={() => setResetToken(null)} />;
   }
 
   return (
