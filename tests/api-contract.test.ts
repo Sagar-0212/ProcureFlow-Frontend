@@ -283,7 +283,7 @@ try {
 // ---------------------------------------------------------------------------------------------
 const fs = await import('node:fs');
 const path = await import('node:path');
-const backendDir = process.env.BACKEND_DIR || 'D:/ThinkCloud/ProcureFlow/backend';
+const backendDir = process.env.BACKEND_DIR || '../ProcureFlow_Backend/ProcureFlow/backend';
 const javaRoot = path.join(backendDir, 'src/main/java/com/procureflow');
 
 if (!fs.existsSync(javaRoot)) {

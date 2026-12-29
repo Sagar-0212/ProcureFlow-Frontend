@@ -608,7 +608,7 @@ export const ProcurementProvider: React.FC<{ children: React.ReactNode }> = ({ c
         const firstError = (results[0] as PromiseRejectedResult).reason as ApiError;
         setApiError(
           firstError?.message ||
-          'Unable to connect to Spring Boot backend at http://localhost:8080. Please ensure the backend server is running.'
+          'The server could not be reached. Please try again in a minute.'
         );
       }
 
