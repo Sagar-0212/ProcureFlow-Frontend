@@ -64,6 +64,8 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
   const prCountDisplay = dashboardSummary?.totalPurchaseRequests ?? purchaseRequests.length;
   const pendingApprovalsDisplay = dashboardSummary?.pendingApprovals ?? pendingPRs.length;
   const activePOsDisplay = dashboardSummary?.activePurchaseOrders ?? activePOs.length;
+  const partialDeliveriesDisplay = dashboardSummary?.partialDeliveries ??
+    purchaseOrders.filter((po) => po.status === 'PARTIALLY_RECEIVED').length;
   const invoiceCountDisplay = dashboardSummary?.totalInvoices ?? invoices.length;
   const mismatchInvoiceCountDisplay = dashboardSummary?.mismatchedInvoices ?? mismatchedInvoices.length;
   const lowStockDisplay = dashboardSummary?.lowStockItemsCount ?? lowStockProducts.length;
@@ -629,7 +631,7 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
                   {activePOsDisplay}
                 </span>
                 <span className="text-xs text-amber-600 font-medium">
-                  (1 partial delivery)
+                  ({partialDeliveriesDisplay} partial {partialDeliveriesDisplay === 1 ? 'delivery' : 'deliveries'})
                 </span>
               </div>
               <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
