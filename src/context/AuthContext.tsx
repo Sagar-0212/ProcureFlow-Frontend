@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { AuthUser, BackendRole } from '../types/backend';
 import { authService } from '../services/apiServices';
 import { getAuthToken, setAuthToken } from '../services/apiClient';
+import { isDemoEmail } from '../utils/demoAccounts';
 
 interface AuthContextType {
   user: AuthUser | null;
@@ -45,12 +46,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     setAuthToken(null);
     setTokenState(null);
     setUser(null);
     localStorage.removeItem('procureflow_active_user');
   }, []);
+
+  const logout = useCallback(() => {
+    if (isDemoEmail(user?.email) && getAuthToken()) {
+      // Uses the token before it is cleared below. If it fails, the demo database expires on its own.
+      authService.demoLogout().catch(() => {});
+    }
+    clearSession();
+  }, [user?.email, clearSession]);
 
   useEffect(() => {
     const initAuth = async () => {
@@ -63,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('procureflow_active_user', JSON.stringify(mappedUser));
         } catch (err: any) {
           if (err?.status === 401 || err?.status === 403) {
-            logout();
+            clearSession();
           }
         }
       } else {
@@ -75,17 +84,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuth();
 
     const handleUnauthorized = () => {
-      logout();
+      clearSession();
     };
 
     window.addEventListener('procureflow:unauthorized', handleUnauthorized);
     return () => {
       window.removeEventListener('procureflow:unauthorized', handleUnauthorized);
     };
-  }, [logout]);
+  }, [clearSession]);
 
   const login = async (email: string, password?: string) => {
-    const res = await authService.login(email, password);
+    const res = isDemoEmail(email)
+      ? await authService.demoLogin(email, password)
+      : await authService.login(email, password);
     const accessToken = res.accessToken;
     if (!accessToken) {
       throw new Error('Authentication failed: No access token received from server.');

@@ -1,4 +1,4 @@
-import { api, getAuthToken } from './apiClient';
+import { api, apiRequest, getAuthToken } from './apiClient';
 import {
   AuthUser,
   UserResponse,
@@ -32,6 +32,14 @@ import {
 export const authService = {
   login: async (email: string, password?: string): Promise<LoginResponse> => {
     return api.post<LoginResponse>('/api/auth/login', { email, password });
+  },
+  /** Demo accounts: the backend creates a private in-memory database for this visitor. */
+  demoLogin: async (email: string, password?: string): Promise<LoginResponse> => {
+    return api.post<LoginResponse>('/api/demo/login', { email: email.trim().toLowerCase(), password });
+  },
+  /** Deletes the visitor's demo database. keepalive lets it finish even if the tab is closed right after. */
+  demoLogout: async (): Promise<void> => {
+    await apiRequest('/api/demo/logout', { method: 'POST', keepalive: true });
   },
   getCurrentUser: async (): Promise<UserResponse> => {
     return api.get<UserResponse>('/api/auth/me');

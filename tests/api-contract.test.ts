@@ -239,6 +239,19 @@ try {
     assert.match(html, /type="password"/);
   });
 
+  await test('UI: login page offers every demo role; only demo emails use the demo sign-in', async () => {
+    const demo: any = await server.ssrLoadModule('/src/utils/demoAccounts.ts');
+    const html = renderToString(React.createElement(authMod.AuthProvider, null, React.createElement(loginMod.LoginPage)));
+    for (const account of demo.DEMO_ACCOUNTS) {
+      assert.ok(html.includes(`>${account.label}<`), `${account.label} button is missing`);
+      assert.equal(demo.isDemoEmail(account.email), true);
+    }
+    assert.equal(demo.DEMO_ACCOUNTS.length, 5);
+    for (const other of ['admin@procureflow.com', 'employee@procureflow.demo', 'x@demo.procureflow.example.com', '', null]) {
+      assert.equal(demo.isDemoEmail(other), false);
+    }
+  });
+
   await test('UI: a reset token opens the "choose a new password" form and is never rendered', async () => {
     const html = renderToString(React.createElement(authMod.AuthProvider, null,
       React.createElement(loginMod.LoginPage, { resetToken: RESET_TOKEN, onResetFlowFinished: noop })));
@@ -340,6 +353,16 @@ if (!fs.existsSync(javaRoot)) {
     ['id', 'userId', 'userName', 'userRole', 'userRoleSource', 'action', 'entityType', 'entityId', 'entityReference', 'description', 'timestamp']));
   await test('drift: frontend InvoiceStatus union equals the Java enum (incl. PARTIALLY_PAID)', async () => {
     assert.deepEqual([...tsUnion('InvoiceStatus')].sort(), javaEnum('enums/InvoiceStatus.java').sort());
+  });
+  await test('drift: demo roles, emails and password match the backend demo accounts', async () => {
+    const java = fs.readFileSync(path.join(javaRoot, 'demo/DemoAccounts.java'), 'utf8');
+    const ts = fs.readFileSync('src/utils/demoAccounts.ts', 'utf8');
+    const domain = ts.match(/DEMO_DOMAIN = '([^']+)'/)![1];
+    const fromTs = [...ts.matchAll(/role: '(\w+)'.*email: `(\w+)\$/g)].map((m) => `${m[2]}${domain} ${m[1]}`).sort();
+    const fromJava = [...java.matchAll(/\("([^"]+@[^"]+)".*RoleName\.(\w+)/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+    assert.equal(fromTs.length, 5);
+    assert.deepEqual(fromTs, fromJava);
+    assert.equal(ts.match(/DEMO_PASSWORD = '([^']+)'/)![1], java.match(/PASSWORD = "([^"]+)"/)![1]);
   });
   await test('drift: password reset request DTOs accept what the frontend sends; endpoints are public', async () => {
     await requireFields('dto/auth/ForgotPasswordRequest.java', ['email'])();

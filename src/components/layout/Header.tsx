@@ -1,6 +1,7 @@
 import React from 'react';
 import { useProcurement } from '../../context/ProcurementContext';
 import { useAuth } from '../../context/AuthContext';
+import { isDemoEmail } from '../../utils/demoAccounts';
 import {
   ShieldCheck,
   LogOut,
@@ -65,6 +66,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenLogin }) => {
                 <span className="text-slate-500">{authUser.departmentName}</span>
               </>
             )}
+          </div>
+        )}
+        {isDemoEmail(authUser?.email) && (
+          <div
+            title="You are using sample data. Everything you change is deleted when you sign out."
+            className="px-3 py-1.5 bg-amber-50 rounded-lg border border-amber-200 text-xs font-medium text-amber-900"
+          >
+            Demo: changes are deleted when you sign out
           </div>
         )}
       </div>

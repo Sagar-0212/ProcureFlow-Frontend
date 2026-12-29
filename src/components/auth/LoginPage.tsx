@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { BackendRole } from '../../types/backend';
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, DemoAccount } from '../../utils/demoAccounts';
 import { waitForBackend } from '../../services/apiClient';
 import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
 import { ForgotPasswordForm } from './ForgotPasswordForm';
@@ -13,30 +13,6 @@ interface LoginPageProps {
   /** Called when the reset flow ends (success or "back to sign in") so the token can be discarded. */
   onResetFlowFinished?: () => void;
 }
-
-interface SampleUser {
-  role: BackendRole;
-  label: string;
-  email: string;
-  pass: string;
-}
-
-// The hosted site has different accounts from a local database, and no password for them belongs in a public
-// bundle: there the buttons fill in the email only. The local list is dropped from hosted builds.
-const sampleUsers: SampleUser[] = import.meta.env.VITE_API_URL
-  ? [
-      { role: 'MANAGER', label: 'Manager', email: 'manager@procureflow.demo', pass: '' },
-      { role: 'PROCUREMENT_OFFICER', label: 'Procurement', email: 'procurement@procureflow.demo', pass: '' },
-      { role: 'FINANCE_OFFICER', label: 'Finance', email: 'finance@procureflow.demo', pass: '' },
-      { role: 'EMPLOYEE', label: 'Employee', email: 'employee@procureflow.demo', pass: '' },
-    ]
-  : [
-      { role: 'ADMIN', label: 'Admin (System)', email: 'admin@procureflow.com', pass: 'Admin@123' },
-      { role: 'MANAGER', label: 'Manager (Sarah)', email: 'manager@procureflow.com', pass: 'Manager@123' },
-      { role: 'PROCUREMENT_OFFICER', label: 'Procurement (Alex)', email: 'procurement@procureflow.com', pass: 'Procurement@123' },
-      { role: 'FINANCE_OFFICER', label: 'Finance (Frank)', email: 'finance@procureflow.com', pass: 'Finance@123' },
-      { role: 'EMPLOYEE', label: 'Employee (Emma)', email: 'employee@procureflow.com', pass: 'Employee@123' },
-    ];
 
 type Mode = 'login' | 'forgot' | 'reset';
 
@@ -104,10 +80,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, resetToken = nu
     }
   };
 
-  const handleSelectUser = (u: typeof sampleUsers[0]) => {
-    setEmail(u.email);
-    setPassword(u.pass);
+  const handleSelectDemo = (account: DemoAccount) => {
+    setEmail(account.email);
+    setPassword(DEMO_PASSWORD);
     setError(null);
+    setNotice(null);
   };
 
   return (
@@ -230,26 +207,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, resetToken = nu
             </button>
           </form>
 
-          {/* Backend User Quick Fill */}
+          {/* Demo roles: one click fills in the email and password */}
           <div className="mt-6 pt-6 border-t border-slate-100">
-            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{import.meta.env.VITE_API_URL ? 'Demo accounts (fills in the email):' : 'Standard Backend Accounts (Prefill):'}</span>
+              <span>Try the live demo</span>
             </div>
+            <p className="text-xs text-slate-500 mb-2.5">
+              Pick a role, then click Sign In. You get your own sample data, and it is deleted when you sign out.
+            </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {sampleUsers.map((p) => (
+              {DEMO_ACCOUNTS.map((account) => (
                 <button
-                  key={p.role}
+                  key={account.role}
                   type="button"
-                  onClick={() => handleSelectUser(p)}
-                  className={`text-left p-2 rounded-lg border text-xs transition-colors ${
-                    email === p.email
+                  aria-pressed={email === account.email}
+                  onClick={() => handleSelectDemo(account)}
+                  className={`text-left p-2 rounded-lg border text-xs transition-colors first:sm:col-span-2 ${
+                    email === account.email
                       ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-medium'
                       : 'border-slate-200 bg-slate-50/50 text-slate-700 hover:bg-slate-100'
                   }`}
                 >
-                  <div className="font-semibold text-slate-900 truncate">{p.label}</div>
-                  <div className="text-[10px] text-slate-500 font-mono truncate">{p.email}</div>
+                  <div className="font-semibold text-slate-900 truncate">{account.label}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{account.hint}</div>
                 </button>
               ))}
             </div>
