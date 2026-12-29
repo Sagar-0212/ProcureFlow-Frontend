@@ -35,6 +35,7 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
     dashboardSummary,
     setActiveTab,
     apiError,
+    isLoading,
     moduleErrors,
     refreshAllData,
   } = useProcurement();
@@ -69,6 +70,14 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
   const invoiceCountDisplay = dashboardSummary?.totalInvoices ?? invoices.length;
   const mismatchInvoiceCountDisplay = dashboardSummary?.mismatchedInvoices ?? mismatchedInvoices.length;
   const lowStockDisplay = dashboardSummary?.lowStockItemsCount ?? lowStockProducts.length;
+
+  // Empty lists say why they are empty: still loading, failed to load, or genuinely nothing there.
+  const emptyMessage = (modules: string[], message: string) =>
+    isLoading
+      ? 'Loading…'
+      : modules.some((name) => moduleErrors[name])
+        ? 'Could not load this data. Please try again.'
+        : message;
 
   const role = currentUser.role;
 
@@ -654,8 +663,12 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
                 <span className="text-2xl font-bold font-mono text-slate-900">
                   {invoiceCountDisplay}
                 </span>
-                <span className={`text-xs font-medium ${mismatchInvoiceCountDisplay > 0 ? 'text-rose-600 font-semibold' : 'text-emerald-600'}`}>
-                  {mismatchInvoiceCountDisplay > 0 ? `${mismatchInvoiceCountDisplay} blocked` : 'all verified'}
+                <span className={`text-xs font-medium ${mismatchInvoiceCountDisplay > 0 ? 'text-rose-600 font-semibold' : invoiceCountDisplay === 0 ? 'text-slate-500' : 'text-emerald-600'}`}>
+                  {mismatchInvoiceCountDisplay > 0
+                    ? `${mismatchInvoiceCountDisplay} blocked`
+                    : invoiceCountDisplay === 0
+                      ? 'No invoices yet'
+                      : 'all verified'}
                 </span>
               </div>
               <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
@@ -720,7 +733,7 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
               { id: 'quotations', label: '3. Quotes (RFQ)', count: `${quotations.length} Bids`, color: 'border-slate-200 hover:border-slate-400' },
               { id: 'orders', label: '4. Purchase Order', count: purchaseOrders.length, color: 'border-slate-200 hover:border-slate-400' },
               { id: 'receiving', label: '5. Goods Receipt', count: goodsReceipts.length, color: 'border-slate-200 hover:border-slate-400' },
-              { id: 'finance', label: '6. 3-Way Match', count: mismatchedInvoices.length > 0 ? 'Mismatch' : 'Verified', color: mismatchedInvoices.length > 0 ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200' },
+              { id: 'finance', label: '6. 3-Way Match', count: mismatchedInvoices.length > 0 ? 'Mismatch' : invoiceCountDisplay === 0 ? 'No invoices yet' : 'Verified', color: mismatchedInvoices.length > 0 ? 'border-rose-300 bg-rose-50/50' : 'border-slate-200' },
               { id: 'finance', label: '7. Payment', count: paidInvoices.length ? `${paidInvoices.length} Paid` : 'Pending', color: 'border-slate-200' },
               { id: 'inventory', label: '8. Stock Ledger', count: `${products.length} Items`, color: 'border-slate-200' },
             ]
@@ -894,7 +907,9 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
                 <>
                   {mismatchedInvoices.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
-                      All supplier invoices are verified against PO contracts and warehouse goods receipts.
+                      {invoiceCountDisplay === 0
+                        ? 'No invoices yet.'
+                        : 'All supplier invoices are verified against PO contracts and warehouse goods receipts.'}
                     </div>
                   ) : (
                     mismatchedInvoices.map((inv) => (
@@ -928,6 +943,12 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
               {/* ADMIN QUEUE: System-wide alerts */}
               {role === 'ADMIN' && (
                 <>
+                  {mismatchedInvoices.length === 0 && pendingPRs.length === 0 && lowStockProducts.length === 0 && (
+                    <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                      {emptyMessage(['invoices', 'purchaseRequests', 'products', 'inventory'], 'Nothing needs attention right now.')}
+                    </div>
+                  )}
+
                   {mismatchedInvoices.map((inv) => (
                     <div
                       key={inv.id}
@@ -1024,6 +1045,12 @@ export const DashboardView: React.FC<{ onOpenNewPR: () => void }> = ({ onOpenNew
             </h2>
 
             <div className="space-y-3">
+              {auditLogs.length === 0 && (
+                <div className="p-4 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-lg">
+                  {emptyMessage(['audit'], 'No activity recorded yet.')}
+                </div>
+              )}
+
               {auditLogs.slice(0, 5).map((log) => (
                 <div key={log.id} className="text-xs border-b border-slate-100 pb-2.5 last:border-0 last:pb-0">
                   <div className="flex items-center justify-between text-slate-500 text-[11px]">
