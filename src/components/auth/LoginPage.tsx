@@ -158,7 +158,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, resetToken = nu
 
           {serverStarting && (
             <div role="status" className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 text-xs">
-              The server is waking up. This can take up to two minutes. You can sign in now and it will finish
+              The server is waking up. This can take a few minutes. You can sign in now and it will finish
               as soon as the server is ready.
             </div>
           )}

@@ -30,10 +30,10 @@ export const setAuthToken = (token: string | null) => {
   }
 };
 
-// The hosted backend sleeps when idle and needs a minute or more to start. While it starts, requests fail or
+// The hosted backend sleeps when idle and can need over two minutes to start. While it starts, requests fail or
 // hang, so every request first waits for /api/health. Requests themselves are never re-sent, which means
 // a write (payment, approval, ...) can never be submitted twice by this logic.
-const WAKE_TIMEOUT_MS = 180_000;
+const WAKE_TIMEOUT_MS = 300_000;
 const HEALTH_ATTEMPT_TIMEOUT_MS = 30_000;
 const HEALTH_RETRY_DELAY_MS = 3_000;
 const READY_TTL_MS = 5 * 60_000;
